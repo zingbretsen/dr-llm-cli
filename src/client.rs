@@ -4,7 +4,6 @@ use serde_json::Value;
 use color_eyre::eyre::{Result, eyre};
 use tokio::sync::mpsc;
 use std::fs;
-use std::path::Path;
 use crate::config::DataRobotConfig;
 use crate::event::AppEvent;
 
@@ -243,18 +242,31 @@ impl DataRobotClient {
         Err(last_error.unwrap_or_else(|| eyre!("All connectivity tests failed")))
     }
 
+    /// Get the cross-platform data directory path
+    fn get_data_dir() -> Result<std::path::PathBuf> {
+        let home_dir = dirs::home_dir()
+            .ok_or_else(|| eyre!("Could not determine home directory"))?;
+        
+        let data_dir = home_dir.join(".datarobot").join("dr-llm-cli").join("data");
+        Ok(data_dir)
+    }
+
     /// Save deployments to JSON file
     pub fn save_deployments_to_file(deployments: &[Deployment]) -> Result<()> {
+        // Get the cross-platform data directory
+        let data_dir = Self::get_data_dir()?;
+        
         // Create data directory if it doesn't exist
-        if !Path::new("data").exists() {
-            fs::create_dir("data")
+        if !data_dir.exists() {
+            fs::create_dir_all(&data_dir)
                 .map_err(|e| eyre!("Failed to create data directory: {}", e))?;
         }
 
         let json = serde_json::to_string_pretty(deployments)
             .map_err(|e| eyre!("Failed to serialize deployments: {}", e))?;
 
-        fs::write("data/all_deployments.json", json)
+        let deployments_file = data_dir.join("all_deployments.json");
+        fs::write(deployments_file, json)
             .map_err(|e| eyre!("Failed to write deployments file: {}", e))?;
 
         Ok(())
@@ -262,18 +274,21 @@ impl DataRobotClient {
 
     /// Load deployments from JSON file if it exists
     pub fn load_deployments_from_file() -> Result<Option<Vec<Deployment>>> {
-        let file_path = Path::new("data/all_deployments.json");
-        if !file_path.exists() {
+        // Get the cross-platform data directory
+        let data_dir = Self::get_data_dir()?;
+        let deployments_file = data_dir.join("all_deployments.json");
+        
+        if !deployments_file.exists() {
             return Ok(None);
         }
 
-        let json = fs::read_to_string(file_path)
+        let json = fs::read_to_string(&deployments_file)
             .map_err(|e| eyre!("Failed to read deployments file: {}", e))?;
 
         let deployments: Vec<Deployment> = serde_json::from_str(&json)
             .map_err(|e| eyre!("Failed to parse deployments from file: {}", e))?;
 
-        eprintln!("Loaded {} deployments from data/all_deployments.json", deployments.len());
+        eprintln!("Loaded {} deployments from {}", deployments.len(), deployments_file.display());
         Ok(Some(deployments))
     }
 

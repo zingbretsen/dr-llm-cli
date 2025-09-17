@@ -1615,14 +1615,25 @@ impl App {
         self.chat_state.model_input.clear();
     }
 
+    /// Get the cross-platform data directory path
+    fn get_data_dir() -> color_eyre::Result<std::path::PathBuf> {
+        let home_dir = dirs::home_dir()
+            .ok_or_else(|| color_eyre::eyre::eyre!("Could not determine home directory"))?;
+        
+        let data_dir = home_dir.join(".datarobot").join("dr-llm-cli").join("data");
+        Ok(data_dir)
+    }
+
     /// Save model name to data directory
     fn save_model_name(&self) -> color_eyre::Result<()> {
         use std::fs;
-        use std::path::Path;
+        
+        // Get the cross-platform data directory
+        let data_dir = Self::get_data_dir()?;
         
         // Create data directory if it doesn't exist
-        if !Path::new("data").exists() {
-            fs::create_dir("data")
+        if !data_dir.exists() {
+            fs::create_dir_all(&data_dir)
                 .map_err(|e| color_eyre::eyre::eyre!("Failed to create data directory: {}", e))?;
         }
 
@@ -1633,7 +1644,8 @@ impl App {
         let json = serde_json::to_string_pretty(&model_data)
             .map_err(|e| color_eyre::eyre::eyre!("Failed to serialize model name: {}", e))?;
 
-        fs::write("data/model_config.json", json)
+        let config_file = data_dir.join("model_config.json");
+        fs::write(config_file, json)
             .map_err(|e| color_eyre::eyre::eyre!("Failed to write model config file: {}", e))?;
 
         Ok(())
@@ -1642,14 +1654,16 @@ impl App {
     /// Load model name from data directory
     fn load_model_name(&mut self) -> color_eyre::Result<()> {
         use std::fs;
-        use std::path::Path;
         
-        let file_path = Path::new("data/model_config.json");
-        if !file_path.exists() {
+        // Get the cross-platform data directory
+        let data_dir = Self::get_data_dir()?;
+        let config_file = data_dir.join("model_config.json");
+        
+        if !config_file.exists() {
             return Ok(()); // Use default model name
         }
 
-        let json = fs::read_to_string(file_path)
+        let json = fs::read_to_string(&config_file)
             .map_err(|e| color_eyre::eyre::eyre!("Failed to read model config file: {}", e))?;
 
         let model_data: serde_json::Value = serde_json::from_str(&json)
